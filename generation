@@ -1,0 +1,69 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_squared_error, r2_score
+
+df = pd.read_csv("test.csv")
+
+def simple_sentiment(text):
+    text = str(text).lower()
+    if any(word in text for word in ["good", "great", "happy", "excellent", "positive"]):
+        return "Positive"
+    elif any(word in text for word in ["bad", "sad", "angry", "negative", "poor"]):
+        return "Negative"
+    else:
+        return "Neutral"
+
+df['Sentiment'] = df['Message'].apply(simple_sentiment)
+
+print(df.info())
+print(df['Sentiment'].value_counts())
+sns.countplot(x='Sentiment', data=df)
+plt.show()
+
+df['Date'] = pd.to_datetime(df['Date'])
+df['Month'] = df['Date'].dt.to_period('M')
+
+def sentiment_score(label):
+    if label == "Positive":
+        return 1
+    elif label == "Negative":
+        return -1
+    else:
+        return 0
+
+df['Score'] = df['Sentiment'].apply(sentiment_score)
+monthly_scores = df.groupby(['EmployeeID','Month'])['Score'].sum().reset_index()
+
+top_positive = monthly_scores.groupby('Month').apply(lambda x: x.nlargest(3, 'Score')).reset_index(drop=True)
+top_negative = monthly_scores.groupby('Month').apply(lambda x: x.nsmallest(3, 'Score')).reset_index(drop=True)
+
+print("Top Positive:")
+print(top_positive)
+print("Top Negative:")
+print(top_negative)
+
+negatives = df[df['Sentiment']=='Negative']
+rolling = negatives.groupby('EmployeeID').rolling('30D', on='Date').size().reset_index(name='NegCount')
+flight_risk = rolling[rolling['NegCount']>=4]['EmployeeID'].unique()
+print("Flight Risks:", flight_risk)
+
+features = pd.DataFrame()
+features['MsgLength'] = df['Message'].apply(lambda x: len(str(x)))
+features['WordCount'] = df['Message'].apply(lambda x: len(str(x).split()))
+features['Score'] = df['Score']
+
+X = features[['MsgLength','WordCount']]
+y = features['Score']
+
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+model = LinearRegression()
+model.fit(X_train, y_train)
+y_pred = model.predict(X_test)
+
+print("MSE:", mean_squared_error(y_test, y_pred))
+print("R2:", r2_score(y_test, y_pred))
